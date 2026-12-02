@@ -101,12 +101,14 @@ export function jailGroundModel() {
       hinge.add(visual);
     }
   }
+  let lastGateAngle = NaN;
   return {
     root,
     proxy,
     source: asset ? (COMPACT.active ? "meshy" : "legacy") : "fallback",
     update() {
-      if (!COMPACT.active) return;
+      if (!COMPACT.active || lastGateAngle === jailGate.angle) return;
+      lastGateAngle = jailGate.angle;
       for (const [i, g] of JAIL_KIT_GATES.entries()) {
         const hinge = root.getObjectByName("jail-" + g.id + "-hinge");
         if (hinge) hinge.rotation.y = jailGate.angle;

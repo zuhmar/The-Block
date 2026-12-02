@@ -1,3 +1,9 @@
+import {
+  freezeBuildingTransforms,
+  boundBuildingRaycasts,
+  syncDoorRotation,
+  AdaptiveResolution,
+} from "./render-performance";
 import { createJailIntro } from "./jail-intro";
 import { jailReleasePose } from "./jail-intro-state";
 import { streetPolicePatrols } from "./police-layout";
@@ -290,6 +296,8 @@ const sound = new GameSound(),
   footsteps = new FootstepClock();
 const settingsDialog = createSettingsDialog({
   get: () => preferences,
+  graphics: () =>
+    `${graphicsRenderer} · ${fps} FPS · ${renderer.info.render.calls} draw calls`,
   change: applyPreferences,
   close: () => closeSettings(),
   defaults() {
@@ -553,6 +561,14 @@ try {
   $("#menu").hidden = true;
   throw Error("WebGL could not initialize");
 }
+const gl = renderer.getContext();
+const debugRenderer = gl.getExtension("WEBGL_debug_renderer_info");
+const graphicsRenderer = String(
+  debugRenderer
+    ? gl.getParameter(debugRenderer.UNMASKED_RENDERER_WEBGL)
+    : gl.getParameter(gl.RENDERER),
+);
+canvas.dataset.gpu = graphicsRenderer;
 renderer.setPixelRatio(
   settingsPixelRatio(devicePixelRatio, touch, preferences.quality),
 );
@@ -561,6 +577,8 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.25;
 const scene = new THREE.Scene();
+// The world scene stays at identity; avoid forcing every static descendant dirty.
+scene.matrixAutoUpdate = false;
 scene.background = new THREE.Color(0xb7d8db);
 scene.fog = new THREE.Fog(0xb7d8db, 48, 115);
 const camera = new THREE.PerspectiveCamera(
@@ -799,6 +817,9 @@ const buildingModels = BUILDINGS.map((b, index) => {
   scene.add(model.root);
   return model;
 });
+for (const model of buildingModels)
+  if (!model.mart) freezeBuildingTransforms(model.root);
+for (const model of buildingModels) boundBuildingRaycasts(model.shotRoot);
 const cityRows = createCityRowRender(buildingModels);
 scene.add(cityRows.root);
 canvas.dataset.cityRows = JSON.stringify({
@@ -1696,7 +1717,7 @@ function enemyFrame(dt: number) {
       ? unit.moving
       : Math.hypot(enemy.x - beforeX, enemy.z - beforeZ) > 0.0001;
     unit.moving = moving;
-    if (unit.imageRig) {
+    if (unit.imageRig && enemyActor.root.visible) {
       if (unit.labModel)
         (
           unit.imageRig.animate as (
@@ -1712,7 +1733,7 @@ function enemyFrame(dt: number) {
           running: moving && enemy.state !== "patrol",
         });
       else unit.imageRig.animate(moving, dt, Boolean(shot));
-    } else {
+    } else if (!unit.imageRig && enemyActor.root.visible) {
       enemyActor.legs[0].rotation.x = moving ? Math.sin(clock * 8) * 0.3 : 0;
       enemyActor.legs[1].rotation.x = -enemyActor.legs[0].rotation.x;
     }
@@ -1725,11 +1746,13 @@ function enemyFrame(dt: number) {
     );
     unit.hitbox.rotation.y = enemy.yaw;
     unit.hitbox.updateMatrixWorld(true);
-    enemyActor.root.updateMatrixWorld(true);
-    const muzzlePoint = enemyWeapon.muzzle.getWorldPosition(
-      new THREE.Vector3(),
-    );
     enemyAim.visible = enemy.state === "aim";
+    if (enemyActor.root.visible || shot)
+      enemyActor.root.updateMatrixWorld(true);
+    const muzzlePoint =
+      shot || enemyAim.visible
+        ? enemyWeapon.muzzle.getWorldPosition(new THREE.Vector3())
+        : new THREE.Vector3();
     if (enemyAim.visible)
       enemyAim.geometry.setFromPoints([
         muzzlePoint,
@@ -4515,6 +4538,9 @@ function updatePreview() {
     `${STRUCTURE_MATERIALS[buildMaterial].name} ${selected.toUpperCase()} · ${pieceCost({ kind: selected, material: buildMaterial, storageSize: buildStorageSize })} wood · Ready to place`;
   $<HTMLButtonElement>("#place").disabled = !!reason;
 }
+const adaptiveResolution = new AdaptiveResolution();
+let lastLightingDiagnostics = 0;
+let lastRenderMs = 0;
 const interiorFrustum = new THREE.Frustum(),
   interiorView = new THREE.Matrix4();
 function frame(now: number) {
@@ -4538,7 +4564,10 @@ function frame(now: number) {
     $("#world-time").textContent = timeLabel;
     $("#world-time").setAttribute("datetime", worldTime.time);
   }
-  canvas.dataset.dayNight = JSON.stringify(dayNight.diagnostics());
+  if (now - lastLightingDiagnostics > 250) {
+    canvas.dataset.dayNight = JSON.stringify(dayNight.diagnostics());
+    lastLightingDiagnostics = now;
+  }
   if (Date.now() - lastHousingTick >= 1000) {
     lastHousingTick = Date.now();
     settleHousing();
@@ -4592,13 +4621,10 @@ function frame(now: number) {
       if ("apartment" in model && model.apartment) model.apartment.update();
       if ("additionalDoors" in model)
         for (const hinge of model.additionalDoors) {
-          hinge.rotation.y = doorAngles[i];
-          hinge.updateMatrixWorld(true);
+          syncDoorRotation(hinge, doorAngles[i]);
         }
-      model.door.rotation.y = doorAngles[i];
-      model.door.updateMatrixWorld(true);
-      model.shotDoor.rotation.y = doorAngles[i];
-      model.shotRoot.updateMatrixWorld(true);
+      syncDoorRotation(model.door, doorAngles[i]);
+      syncDoorRotation(model.shotDoor, doorAngles[i]);
     });
     let forward =
       Number(keys.has("KeyW") || keys.has("ArrowUp")) -
@@ -4846,14 +4872,29 @@ function frame(now: number) {
     fpsAt = now;
   }
   frameCount++;
-  viewCamera.fov = camera.fov;
-  viewCamera.aspect = camera.aspect;
-  viewCamera.updateProjectionMatrix();
+  if (viewCamera.fov !== camera.fov || viewCamera.aspect !== camera.aspect) {
+    viewCamera.fov = camera.fov;
+    viewCamera.aspect = camera.aspect;
+    viewCamera.updateProjectionMatrix();
+  }
+  if (playing && preferences.quality === "balanced") {
+    const next = adaptiveResolution.sample(
+      productionDt * 1000,
+      renderer.getPixelRatio(),
+      settingsPixelRatio(devicePixelRatio, touch, preferences.quality),
+    );
+    if (next !== renderer.getPixelRatio()) {
+      renderer.setPixelRatio(next);
+      syncSettingsDiagnostics();
+    }
+  }
+  const renderStarted = performance.now();
   renderer.info.reset();
   renderer.clear();
   renderer.render(scene, camera);
   renderer.clearDepth();
   renderer.render(viewScene, viewCamera);
+  lastRenderMs = performance.now() - renderStarted;
   if (
     tool !== "hands" &&
     viewModel.gun.slide.position.z > 0 &&
@@ -4867,6 +4908,12 @@ function frame(now: number) {
   canvas.dataset.yaw = yaw.toFixed(3);
   canvas.dataset.pitch = pitch.toFixed(3);
   canvas.dataset.audio = JSON.stringify(sound.diagnostics());
+  canvas.dataset.rendering = JSON.stringify({
+    frameMs: productionDt * 1000,
+    renderMs: lastRenderMs,
+    pixelRatio: renderer.getPixelRatio(),
+    gpu: graphicsRenderer,
+  });
   canvas.dataset.drawCalls = String(renderer.info.render.calls);
   canvas.dataset.triangles = String(renderer.info.render.triangles);
   canvas.dataset.mapSize = String(MAP_SIZE);

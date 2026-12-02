@@ -337,10 +337,18 @@ export function loadBlenderBuilding(
       }
       root.userData.assetVersion = version;
     }
+    let previousApartmentAngles: number[] = [];
     const apartment = isCityApartments(b)
       ? {
           update: () => {
-            apartmentDoorState(index).angles.forEach((angle, id) => {
+            const angles = apartmentDoorState(index).angles;
+            if (
+              angles.length === previousApartmentAngles.length &&
+              angles.every((a, i) => a === previousApartmentAngles[i])
+            )
+              return;
+            previousApartmentAngles = [...angles];
+            angles.forEach((angle, id) => {
               const h = root?.getObjectByName("apartment-door-" + id);
               if (h) h.rotation.y = angle;
               if ("apartmentHinges" in proxy)

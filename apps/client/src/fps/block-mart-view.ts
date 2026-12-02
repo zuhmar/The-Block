@@ -113,8 +113,15 @@ export function createBlockMart(index: number) {
       }
     });
     root.add(fallback.root);
+    let previousAngles: number[] = [];
     const update = (angle: number) => {
       const angles = [angle, ...martState(index).angles.slice(1)];
+      if (
+        angles.length === previousAngles.length &&
+        angles.every((a, i) => a === previousAngles[i])
+      )
+        return;
+      previousAngles = angles;
       for (const h of [fallback.hinges, proxy.hinges])
         h.forEach((v, id) => {
           v.rotation.y = angles[id];
@@ -155,8 +162,19 @@ export function createBlockMart(index: number) {
     });
     root.add(view);
   }
+  let previousAngles: number[] = [];
   const update = (angle: number, distance: number) => {
     const angles = [angle, ...martState(index).angles.slice(1)];
+    if (views[1]) {
+      views[0].visible = distance < 45;
+      views[1].visible = distance >= 45;
+    }
+    if (
+      angles.length === previousAngles.length &&
+      angles.every((a, i) => a === previousAngles[i])
+    )
+      return;
+    previousAngles = angles;
     hinges.forEach((h) =>
       h.forEach((v, id) => {
         v.rotation.y = angles[id];
@@ -165,10 +183,6 @@ export function createBlockMart(index: number) {
     proxy.hinges.forEach((h, id) => {
       h.rotation.y = angles[id];
     });
-    if (views[1]) {
-      views[0].visible = distance < 45;
-      views[1].visible = distance >= 45;
-    }
     root.updateMatrixWorld(true);
     proxy.root.updateMatrixWorld(true);
   };
