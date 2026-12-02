@@ -18,7 +18,7 @@ Open `/editor.html` (production: https://the-block-tau-eight.vercel.app/editor.h
 
 The catalog includes the existing buildings, wooden construction pieces, loot chests, street and warehouse props, nature models, crafting stations, plus simple road, terrain, furniture, fence, dock and spawn-marker primitives. Import additional self-contained GLB v2 models with embedded textures. Imported models are grounded/centered automatically; adjust their scale in Properties. The editor limits projects to 2,000 objects, 12 custom models, 16 MB per model and 32 MB of custom models per project. Terrain uses a 640 × 640 m authoring area matching the current 3D prototype.
 
-Undo/redo retains 40 layout snapshots per session. Export versions separately for durable history. Imported files are treated as asset data, never as instructions or executable scripts. External texture/buffer URLs are rejected.
+Undo/redo retains 40 layout snapshots per session. **Versions** stores up to 20 named snapshots plus five automatic recovery snapshots before replacing the layout (new map, import, restore). Restoring is undoable. Each saved version includes its own imported models, deduplicated by content; reimporting a different GLB with the same asset ID does not overwrite bytes needed by undo or earlier versions. Versions and autosave belong to this browser/device; export ZIPs for portable backups. Existing version-1 map documents and editor drafts remain readable. If restoring browser storage fails, autosave pauses to protect the original draft. Imported files are treated as asset data, never as instructions or executable scripts. External texture/buffer URLs are rejected.
 
 ## Controls
 
@@ -28,3 +28,24 @@ Undo/redo retains 40 layout snapshots per session. Export versions separately fo
 - Ctrl/Command D: duplicate; Ctrl/Command Z: undo; Ctrl/Command Shift Z or Ctrl Y: redo; Ctrl/Command S: save draft.
 
 On narrow screens, open **Catalog** and **Properties** from the scrolling toolbar. Close a drawer with × to return to the viewport.
+
+## Placement and access
+
+The searchable library uses on-demand model thumbnails and categories for interiors, construction, street props, roads, resources, loot and world setup. The current-map starter includes the timber yard and numbered police patrol routes. Scene-object search helps locate existing placements.
+
+**Grid**, **Height step** and **Angle** configure snapping independently. Imported models use uniform scale, preserving their proportions; primitives such as roads and plot boundaries can resize on each axis. **Reset original proportions** restores a model's original scale. **Prevent overlaps** rejects new placements that overlap another solid in the same layer or obstruct an entrance/stair clearance. Stacked objects on separate floors and props inside building shells remain possible. Disable this check for intentional assemblies. Manual transforms remain editable; run the audit afterward.
+
+**Access guides** shows entrances, door swing envelopes, stairs/headroom, and nearest street connections. **Face road** rotates a building's selected primary entrance toward its nearest road edge. **Check access** lists likely blocked doors/stairs/paths, missing street connections, misplaced plots, and inconsistent patrol setup; click a result to focus it. These are conservative bounds checks, not a full navigation simulation. Named door-hinge/stair geometry supplies guides for supported buildings. For untagged custom GLBs, place **Door clearance**, **Stair clearance** or **Walkway clearance** markers, resize them and link them to the building. Linked guides follow the building's transforms and duplication.
+
+## World setup
+
+Choose a marker/resource/loot object and edit **WORLD SETUP**, either before placement or in the selected object's inspector:
+
+- Housing: plot width/depth, purchase price and daily upkeep.
+- Capture point: controlled resource, radius, capture time and reward amount.
+- Loot: tier, respawn delay, spawn count and spread.
+- Resources: wood/rock/sulfur/metal, yield, count, spread, respawn delay, randomized relocation.
+- NPCs: difficulty behavior, weapon, count, spread, optional patrol route.
+- Patrol waypoint: route name, order, wait time, loop flag. NPC route names must match. Duplicating a whole route creates a separate route and relinks selected NPCs.
+
+**Zones & patrols** displays radii and ordered route connections. Old objects without setup metadata can use **Configure** to add it. These settings are exported authoring data; they do not change live housing, captures, spawns or AI until a separate game integration is implemented.

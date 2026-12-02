@@ -5,13 +5,25 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { primitiveModel } from "./primitives";
 import { CATALOG, type CatalogAsset } from "./catalog";
 import { snap, type MapDocument, type MapObject } from "./document";
+import {
+  extractAccess,
+  plainBounds,
+  worldGuide,
+  type ModelGuide,
+} from "./access";
+import {
+  objectBounds,
+  placementProblems,
+  nearestRoad,
+  type AccessArea,
+} from "./checks";
 type Part = {
   geometry: THREE.BufferGeometry;
   material: THREE.Material | THREE.Material[];
   matrix: THREE.Matrix4;
   roof: boolean;
 };
-type Loaded = { parts: Part[]; bounds: THREE.Box3 };
+type Loaded = { parts: Part[]; bounds: THREE.Box3; guides?: ModelGuide[] };
 export class EditorViewport {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
@@ -25,6 +37,14 @@ export class EditorViewport {
   snapEnabled = true;
   height = 0;
   onSurfaces = false;
+  heightStep = 0.25;
+  onAssetLoaded?: () => void;
+  rotationStep = 15;
+  private accessOverlay = new THREE.Group();
+  private showAccess = false;
+  private worldOverlay = new THREE.Group();
+  private showWorld = false;
+  private thumbnailCache = new Map<string, string>();
   hideRoofs = false;
   sectionHeight: number | undefined;
   coastIndex: number | undefined;
@@ -109,6 +129,8 @@ export class EditorViewport {
       this.collisions,
       this.ghost,
       this.coastPoints,
+      this.accessOverlay,
+      this.worldOverlay,
     );
     this.grid.position.y = 0.025;
     this.scene.add(this.grid);
@@ -148,6 +170,11 @@ export class EditorViewport {
     });
     this.transform.addEventListener("objectChange", () => {
       if (!this.dragBefore) return;
+      if (this.transform.getMode() === "translate" && this.snapEnabled) {
+        this.pivot.position.x = snap(this.pivot.position.x, this.snapStep);
+        this.pivot.position.z = snap(this.pivot.position.z, this.snapStep);
+        this.pivot.position.y = snap(this.pivot.position.y, this.heightStep);
+      }
       this.pivot.updateMatrixWorld(true);
       const delta = new THREE.Matrix4().multiplyMatrices(
         this.pivot.matrixWorld,
@@ -167,6 +194,27 @@ export class EditorViewport {
         o.yaw = THREE.MathUtils.radToDeg(
           new THREE.Euler().setFromQuaternion(q, "YXZ").y,
         );
+        if (
+          this.transform.getMode() === "scale" &&
+          !this.asset(o.asset)?.primitive
+        ) {
+          const factor = [
+              this.pivot.scale.x,
+              this.pivot.scale.y,
+              this.pivot.scale.z,
+            ].sort((a, b) => Math.abs(b - 1) - Math.abs(a - 1))[0],
+            baseScale = new THREE.Vector3().setFromMatrixScale(original);
+          const components = baseScale.toArray();
+          s.copy(
+            baseScale.multiplyScalar(
+              THREE.MathUtils.clamp(
+                factor,
+                0.05 / Math.min(...components),
+                640 / Math.max(...components),
+              ),
+            ),
+          );
+        }
         o.scale = [s.x, s.y, s.z].map((n) =>
           THREE.MathUtils.clamp(Math.abs(n), 0.05, 640),
         ) as [number, number, number];
@@ -254,10 +302,285 @@ export class EditorViewport {
     this.city();
     this.resize();
   }
+  isReady(id: string) {
+    return this.cache.has(id);
+  }
+  objectBounds(o: MapObject) {
+    const b = this.bounds(o);
+    return b ? plainBounds(b) : undefined;
+  }
+  accessAreas(): AccessArea[] {
+    const areas: AccessArea[] = [];
+    for (const o of this.doc().objects) {
+      if (!o.visible) continue;
+      if (o.setup?.kind === "access")
+        areas.push({
+          id: o.id,
+          owner: o.setup.target || o.id,
+          label: o.name,
+          kind:
+            o.behavior === "access-stairs"
+              ? "stairs"
+              : o.behavior === "walkway"
+                ? "walkway"
+                : "door",
+          bounds: objectBounds(o),
+        });
+      else if (o.layer === "Buildings")
+        for (const g of this.cache.get(o.asset)?.guides ?? [])
+          areas.push(worldGuide(o.id, g, this.matrix(o)));
+    }
+    return areas;
+  }
+  modelDoors(o: MapObject) {
+    return (this.cache.get(o.asset)?.guides ?? []).filter(
+      (g) => g.kind === "door",
+    );
+  }
+  faceRoad(o: MapObject) {
+    const road = nearestRoad(this.doc(), o);
+    if (!road || road.distance < 0.01) return undefined;
+    const guides = this.modelDoors(o),
+      guide =
+        guides.find((g) => g.id === o.accessDoor) ??
+        guides.find((g) => g.exterior);
+    const p =
+      guide?.box.getCenter(new THREE.Vector3()) ?? new THREE.Vector3(0, 0, 1);
+    return THREE.MathUtils.radToDeg(
+      Math.atan2(road.x - o.x, road.z - o.z) - Math.atan2(p.x, p.z),
+    );
+  }
+  placementWarnings(o: MapObject) {
+    return placementProblems(
+      o,
+      this.doc(),
+      (p) => this.objectBounds(p),
+      this.accessAreas(),
+    );
+  }
+  setAccess(show: boolean) {
+    this.showAccess = show;
+    this.updateAccessOverlay();
+    this.render();
+  }
+  setWorld(show: boolean) {
+    this.showWorld = show;
+    this.updateWorldOverlay();
+    this.render();
+  }
+  private clearOverlay(group: THREE.Group) {
+    group.traverse((o) => {
+      if (o instanceof THREE.Line || o instanceof THREE.Box3Helper) {
+        o.geometry.dispose();
+        (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) =>
+          m.dispose(),
+        );
+      }
+    });
+    group.clear();
+  }
+  private updateAccessOverlay() {
+    this.clearOverlay(this.accessOverlay);
+    if (!this.showAccess) return;
+    const areas = this.accessAreas().filter(
+      (a) =>
+        !this.selected.size ||
+        this.selected.has(a.owner) ||
+        this.selected.has(a.id),
+    );
+    for (const a of areas.slice(0, 400)) {
+      const b = a.bounds,
+        box = new THREE.Box3(
+          new THREE.Vector3(b.minX, b.minY, b.minZ),
+          new THREE.Vector3(b.maxX, b.maxY, b.maxZ),
+        );
+      this.accessOverlay.add(
+        new THREE.Box3Helper(
+          box,
+          a.kind === "stairs"
+            ? 0x6ea8ff
+            : a.kind === "walkway"
+              ? 0x6edbdf
+              : 0x73e6a2,
+        ),
+      );
+      if (a.hinge && a.radius) {
+        const points = Array.from(
+          { length: 25 },
+          (_, i) =>
+            new THREE.Vector3(
+              a.hinge!.x + Math.cos((i * Math.PI) / 12) * a.radius!,
+              b.minY + 0.07,
+              a.hinge!.z + Math.sin((i * Math.PI) / 12) * a.radius!,
+            ),
+        );
+        this.accessOverlay.add(
+          new THREE.Line(
+            new THREE.BufferGeometry().setFromPoints(points),
+            new THREE.LineBasicMaterial({ color: 0xffbc66 }),
+          ),
+        );
+      }
+      if (a.exterior) {
+        const p = { x: (b.minX + b.maxX) / 2, z: (b.minZ + b.maxZ) / 2 },
+          road = nearestRoad(this.doc(), p);
+        if (road && road.distance < 40)
+          this.accessOverlay.add(
+            new THREE.Line(
+              new THREE.BufferGeometry().setFromPoints([
+                new THREE.Vector3(p.x, b.minY + 0.07, p.z),
+                new THREE.Vector3(road.x, b.minY + 0.07, road.z),
+              ]),
+              new THREE.LineBasicMaterial({ color: 0x73e6a2 }),
+            ),
+          );
+      }
+    }
+  }
+  private updateWorldOverlay() {
+    this.clearOverlay(this.worldOverlay);
+    if (!this.showWorld) return;
+    const routes = new Map<string, MapObject[]>();
+    for (const o of this.doc().objects) {
+      if (!o.visible || this.hiddenLayers.has(o.layer)) continue;
+      const s = o.setup;
+      if (s?.kind === "patrol") {
+        if (!routes.has(s.route)) routes.set(s.route, []);
+        routes.get(s.route)!.push(o);
+      }
+      if (s && "radius" in s && s.radius > 0) {
+        const points = Array.from(
+          { length: 49 },
+          (_, i) =>
+            new THREE.Vector3(
+              o.x + Math.cos((i * Math.PI) / 24) * s.radius,
+              o.y + 0.08,
+              o.z + Math.sin((i * Math.PI) / 24) * s.radius,
+            ),
+        );
+        this.worldOverlay.add(
+          new THREE.Line(
+            new THREE.BufferGeometry().setFromPoints(points),
+            new THREE.LineBasicMaterial({
+              color: s.kind === "capture" ? 0xff8070 : 0x84d8b4,
+            }),
+          ),
+        );
+      }
+    }
+    for (const route of routes.values()) {
+      route.sort(
+        (a, b) =>
+          (a.setup?.kind === "patrol" ? a.setup.order : 0) -
+          (b.setup?.kind === "patrol" ? b.setup.order : 0),
+      );
+      const points = route.map((o) => new THREE.Vector3(o.x, o.y + 0.15, o.z));
+      if (
+        route[0]?.setup?.kind === "patrol" &&
+        route[0].setup.loop &&
+        points.length > 2
+      )
+        points.push(points[0].clone());
+      if (points.length > 1)
+        this.worldOverlay.add(
+          new THREE.Line(
+            new THREE.BufferGeometry().setFromPoints(points),
+            new THREE.LineBasicMaterial({ color: 0xf5cb72 }),
+          ),
+        );
+    }
+  }
+  async thumbnail(asset: CatalogAsset) {
+    const cached = this.thumbnailCache.get(asset.id);
+    if (cached) return cached;
+    await (this.pending.get(asset.id) ?? this.load(asset));
+    const loaded = this.cache.get(asset.id);
+    if (!loaded) return;
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x202832);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x69705f, 2.5));
+    const light = new THREE.DirectionalLight(0xffedda, 3);
+    light.position.set(-3, 5, 4);
+    scene.add(light);
+    for (const p of loaded.parts) {
+      const mesh = new THREE.Mesh(p.geometry, p.material);
+      mesh.applyMatrix4(p.matrix);
+      scene.add(mesh);
+    }
+    const center = loaded.bounds.getCenter(new THREE.Vector3()),
+      size = loaded.bounds.getSize(new THREE.Vector3()),
+      radius = Math.max(size.x, size.y, size.z, 0.2) * 0.8;
+    const camera = new THREE.OrthographicCamera(
+      (-radius * 4) / 3,
+      (radius * 4) / 3,
+      radius,
+      -radius,
+      0.01,
+      Math.max(100, radius * 20),
+    );
+    camera.position
+      .copy(center)
+      .add(
+        new THREE.Vector3(2.5, 1.8, 3).normalize().multiplyScalar(radius * 5),
+      );
+    camera.lookAt(center);
+    const target = new THREE.WebGLRenderTarget(128, 96),
+      pixels = new Uint8Array(128 * 96 * 4),
+      previous = this.renderer.getRenderTarget();
+    target.texture.colorSpace = THREE.SRGBColorSpace;
+    try {
+      this.renderer.setRenderTarget(target);
+      this.renderer.render(scene, camera);
+      this.renderer.readRenderTargetPixels(target, 0, 0, 128, 96, pixels);
+    } finally {
+      this.renderer.setRenderTarget(previous);
+      target.dispose();
+      this.render();
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = 128;
+    canvas.height = 96;
+    const context = canvas.getContext("2d")!;
+    const image = context.createImageData(128, 96);
+    for (let row = 0; row < 96; row++)
+      image.data.set(
+        pixels.subarray((95 - row) * 128 * 4, (96 - row) * 128 * 4),
+        row * 128 * 4,
+      );
+    context.putImageData(image, 0, 0);
+    const url = canvas.toDataURL("image/png");
+    this.thumbnailCache.set(asset.id, url);
+    if (this.thumbnailCache.size > 160)
+      this.thumbnailCache.delete(this.thumbnailCache.keys().next().value!);
+    if (
+      !this.doc().objects.some((o) => o.asset === asset.id) &&
+      this.ghostAsset?.id !== asset.id
+    )
+      this.releaseAsset(asset.id);
+    return url;
+  }
+  private releaseAsset(id: string) {
+    const loaded = this.cache.get(id);
+    if (!loaded) return;
+    const geometries = new Set(loaded.parts.map((p) => p.geometry)),
+      materials = new Set(
+        loaded.parts.flatMap((p) =>
+          Array.isArray(p.material) ? p.material : [p.material],
+        ),
+      ),
+      textures = new Set<THREE.Texture>();
+    for (const m of materials)
+      for (const value of Object.values(m))
+        if (value instanceof THREE.Texture) textures.add(value);
+    geometries.forEach((g) => g.dispose());
+    materials.forEach((m) => m.dispose());
+    textures.forEach((t) => t.dispose());
+    this.cache.delete(id);
+  }
   setCustom(assets: Map<string, ArrayBuffer>) {
     this.custom = assets;
     for (const key of [...this.cache.keys()])
-      if (key.startsWith("custom:")) this.cache.delete(key);
+      if (key.startsWith("custom:") && !assets.has(key)) this.releaseAsset(key);
   }
   asset(id: string): CatalogAsset | undefined {
     return (
@@ -335,8 +658,19 @@ export class EditorViewport {
         this.cache.set(asset.id, {
           parts,
           bounds: new THREE.Box3().setFromObject(root),
+          guides: extractAccess(root),
         });
-        this.requestRebuild();
+        if (
+          this.doc().objects.some(
+            (o) => this.selected.has(o.id) && o.asset === asset.id,
+          )
+        )
+          this.onAssetLoaded?.();
+        if (
+          this.doc().objects.some((o) => o.asset === asset.id) ||
+          this.ghostAsset?.id === asset.id
+        )
+          this.requestRebuild();
       } catch {
         this.failed.add(asset.id);
         this.notify(
@@ -349,6 +683,7 @@ export class EditorViewport {
       }
     })();
     this.pending.set(asset.id, task);
+    return task;
   }
   private requestRebuild() {
     if (!this.rebuildFrame)
@@ -369,6 +704,7 @@ export class EditorViewport {
       }
     this.objects.clear();
     this.refs.clear();
+    const objectLookup = new Map(this.doc().objects.map((o) => [o.id, o]));
     const groups = new Map<
       string,
       {
@@ -425,8 +761,7 @@ export class EditorViewport {
       );
       batch.frustumCulled = false;
       batch.userData.ownedMaterial = items.some(
-        (item) =>
-          this.doc().objects.find((o) => o.id === item.id)?.color !== "#ffffff",
+        (item) => objectLookup.get(item.id)?.color !== "#ffffff",
       );
       batch.userData.ids = items.map((i) => i.id);
       items.forEach((item, index) => {
@@ -436,7 +771,13 @@ export class EditorViewport {
       });
       this.objects.add(batch);
     }
+    const used = new Set(this.doc().objects.map((o) => o.asset));
+    if (this.ghostAsset) used.add(this.ghostAsset.id);
+    for (const id of this.cache.keys())
+      if (this.cache.size > used.size + 8 && !used.has(id))
+        this.releaseAsset(id);
     this.rebuildCoast();
+    this.updateWorldOverlay();
     this.updateSelection();
     this.refreshGhost();
     this.render();
@@ -522,12 +863,23 @@ export class EditorViewport {
     this.outline.visible = !box.isEmpty();
     this.outline.updateMatrixWorld(true);
     this.updateCollisions();
+    this.updateAccessOverlay();
+    this.updateWorldOverlay();
   }
   setTransform(mode: "translate" | "rotate" | "scale") {
     if (mode === "scale" && this.selected.size > 1) {
       this.notify(
         "Scale one object at a time. Group move and rotate are supported.",
       );
+      return;
+    }
+    if (
+      mode === "scale" &&
+      this.doc().objects.some(
+        (o) => this.selected.has(o.id) && o.setup?.kind === "capture",
+      )
+    ) {
+      this.notify("Set the capture radius in World Setup.");
       return;
     }
     this.transform.setMode(mode);
@@ -537,8 +889,10 @@ export class EditorViewport {
     this.configureSnap();
   }
   configureSnap() {
-    this.transform.setTranslationSnap(this.snapEnabled ? this.snapStep : null);
-    this.transform.setRotationSnap(this.snapEnabled ? Math.PI / 12 : null);
+    this.transform.setTranslationSnap(null);
+    this.transform.setRotationSnap(
+      this.snapEnabled ? (this.rotationStep * Math.PI) / 180 : null,
+    );
     this.transform.setScaleSnap(this.snapEnabled ? 0.1 : null);
     if (this.grid) {
       const visible = this.grid.visible;
@@ -659,6 +1013,32 @@ export class EditorViewport {
     this.ghost.position.copy(this.ghostPoint);
     this.ghost.rotation.y = THREE.MathUtils.degToRad(this.ghostYaw);
     this.ghost.scale.set(...this.ghostScale);
+    if (this.ghostAsset) {
+      const candidate = {
+        id: "preview",
+        asset: this.ghostAsset.id,
+        name: this.ghostAsset.name,
+        x: this.ghostPoint.x,
+        y: this.ghostPoint.y,
+        z: this.ghostPoint.z,
+        yaw: this.ghostYaw,
+        scale: this.ghostScale,
+        solid: [
+          "solid",
+          "loot",
+          "tree",
+          "rock",
+          "sulfur",
+          "metal",
+          "workbench",
+          "furnace",
+        ].includes(this.ghostAsset.behavior),
+        layer: this.ghostAsset.layer,
+      } as MapObject;
+      this.ghostMaterial.color.setHex(
+        this.placementWarnings(candidate).length ? 0xed7568 : 0x78dcac,
+      );
+    }
   }
   setMode(mode: typeof this.mode) {
     this.mode = mode;

@@ -46,6 +46,11 @@ export function primitiveModel(kind: string) {
     root.add(mesh);
     return mesh;
   };
+  if (kind === "clearance") {
+    const mesh = box(0, 0.5, 0, 1, 1, 1, 0x65d7ad);
+    (mesh.material as THREE.MeshStandardMaterial).wireframe = true;
+    return root;
+  }
   if (kind === "jail-island") {
     cyl(0, 0, 0, 0.5, 0.1, 0xb7b59f, 64);
     return root;

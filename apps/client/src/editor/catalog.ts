@@ -1,4 +1,9 @@
 /// <reference types="vite/client" />
+import { streetPolicePatrols } from "../fps/police-layout";
+import { TIMBER_YARD, timberProps } from "../fps/timber-yard-layout";
+import { buildingYaw } from "../fps/building-layout";
+import apartmentSizes from "../fps/models/apartment-props/catalog.json";
+import timberSizes from "../fps/models/timber-yard/catalog.json";
 import { STREET_PLAN } from "../fps/city-streets-layout";
 import { configureCompactCity } from "../fps/compact-city";
 import { CITY_PLOTS, RESOURCE_PARKS, JAIL_ISLAND } from "../fps/compact-plan";
@@ -26,6 +31,8 @@ export type CatalogAsset = {
   anchor?: [number, number, number];
   size?: [number, number, number];
   scale?: [number, number, number];
+  category?: string;
+  tags?: string[];
 };
 const urls = import.meta.glob("../fps/models/**/*.glb", {
   eager: true,
@@ -36,7 +43,7 @@ export const CATALOG: CatalogAsset[] = [];
 for (const [path, url] of Object.entries(urls)) {
   const key = path.split("/models/")[1];
   if (
-    !/^(buildings|build-wood|street|roadside|loot-chests|meshy-warehouse|jail-kit|block-mart|tenement-v2|apartment-props)\//.test(
+    !/^(buildings|build-wood|street|roadside|loot-chests|meshy-warehouse|jail-kit|block-mart|tenement-v2|apartment-props|timber-yard)\//.test(
       key,
     ) ||
     (key.startsWith("block-mart/") &&
@@ -70,7 +77,7 @@ for (const [path, url] of Object.entries(urls)) {
             ? "Tenement · "
             : "") +
       type.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()),
-    layer: b ? "Buildings" : "Props",
+    layer: key.startsWith("buildings/") ? "Buildings" : "Props",
     behavior:
       key.startsWith("loot-chests") ||
       /^roadside\/(tier-|trash-can-metal|wheelie-bin|litter-basket|dumpster)/.test(
@@ -211,8 +218,8 @@ for (const [id, name, primitive, layer, behavior, scale] of [
     "housing-plot",
     "Housing plot boundary",
     "housing-plot",
-    "Terrain",
-    "decoration",
+    "Markers",
+    "housing-plot",
     [16, 1, 16],
   ],
   ["water", "Water patch", "water", "Terrain", "decoration", [12, 0.1, 12]],
@@ -304,6 +311,80 @@ CATALOG.push({
   url: "/assets/north-lab/yard.glb",
   anchor: [0, 0, 0],
 });
+for (const [id, name, behavior, scale] of [
+  ["capture-point", "PvP resource capture point", "capture-zone", [1, 1, 1]],
+  ["patrol-waypoint", "Police patrol waypoint", "patrol-point", [1, 1, 1]],
+  [
+    "door-clearance",
+    "Door opening / swing clearance",
+    "access-door",
+    [2.2, 2.3, 3],
+  ],
+  ["stair-clearance", "Stair access clearance", "access-stairs", [2, 3.2, 6]],
+  ["walkway-clearance", "Walkable passage clearance", "walkway", [1.5, 2.2, 4]],
+  ["loot-point", "Loot spawn point", "loot", [1, 1, 1]],
+] as [string, string, Behavior, [number, number, number]][])
+  CATALOG.push({
+    id,
+    name,
+    behavior,
+    scale,
+    layer: "Markers",
+    primitive:
+      behavior.startsWith("access-") || behavior === "walkway"
+        ? "clearance"
+        : "marker",
+    category: "World setup",
+  });
+for (const a of CATALOG) {
+  const key = a.id.replace("model:", ""),
+    filename = key.split("/").at(-1)?.replace(".glb", "") ?? "";
+  const dimensions =
+    (
+      apartmentSizes as Record<
+        string,
+        { width: number; height: number; depth: number }
+      >
+    )[filename] ??
+    (
+      timberSizes as Record<
+        string,
+        { width: number; height: number; depth: number }
+      >
+    )[filename];
+  if (dimensions)
+    a.size = [dimensions.width, dimensions.height, dimensions.depth];
+  if (key === "timber-yard/architecture.glb") {
+    a.anchor = [0, 0, 0];
+    a.size = [32, 6, 32];
+    a.name = "Timber yard · architecture";
+    a.layer = "Buildings";
+  }
+  a.category ??=
+    a.layer === "Markers"
+      ? "World setup"
+      : a.layer === "Buildings"
+        ? "Buildings"
+        : a.behavior === "loot"
+          ? "Loot crates"
+          : a.layer === "Nature"
+            ? "Resources"
+            : a.layer === "Terrain"
+              ? "Roads & terrain"
+              : key.startsWith("timber-yard/")
+                ? "Timber yard"
+                : /^(block-mart|apartment-props|meshy-warehouse)\//.test(key)
+                  ? "Interiors"
+                  : key.startsWith("build-wood/")
+                    ? "Construction"
+                    : /^(roadside|street|jail-kit)\//.test(key)
+                      ? "Street props"
+                      : "Props";
+  a.tags = [a.layer, a.category, a.behavior, key.split("/")[0]];
+}
+export const LIBRARY_CATEGORIES = [
+  ...new Set(CATALOG.map((a) => a.category!)),
+].sort();
 export const KNOWN_ASSETS = new Set(CATALOG.map((a) => a.id));
 export function newMap(current = true): MapDocument {
   const objects: MapDocument["objects"] = [];
@@ -348,6 +429,7 @@ export function newMap(current = true): MapDocument {
         b.name,
         b.x,
         b.z,
+        { yaw: (buildingYaw(b) * 180) / Math.PI },
       ),
     );
     add("assembly:jail", "Jail fence & towers", JAIL_ISLAND.x, JAIL_ISLAND.z);
@@ -375,7 +457,10 @@ export function newMap(current = true): MapDocument {
         plot.id + " · $" + plot.price + " / $" + plot.daily + " daily",
         plot.x,
         plot.z,
-        { scale: [plot.width, 1, plot.depth] },
+        {
+          scale: [plot.width, 1, plot.depth],
+          setup: { kind: "housing", price: plot.price, daily: plot.daily },
+        },
       );
     for (const park of RESOURCE_PARKS)
       add(
@@ -385,6 +470,61 @@ export function newMap(current = true): MapDocument {
         park.z,
         { scale: [park.width, 0.1, park.depth], y: -0.02 },
       );
+    RESOURCE_PARKS.forEach((park, i) =>
+      add("capture-point", "Capture · " + park.kind, park.x, park.z, {
+        id: "capture-" + i,
+        setup: {
+          kind: "capture",
+          resource:
+            park.kind === "tree"
+              ? "wood"
+              : park.kind === "node-sulfur"
+                ? "sulfur"
+                : park.kind === "node-metal"
+                  ? "metal"
+                  : "rock",
+          radius: Math.min(park.width, park.depth) / 2,
+          seconds: 30,
+          reward: 100,
+        },
+      }),
+    );
+    add(
+      "model:timber-yard/architecture.glb",
+      "Timber yard architecture",
+      TIMBER_YARD.x,
+      TIMBER_YARD.z,
+    );
+    for (const prop of timberProps)
+      add(
+        "model:timber-yard/" + prop.asset + ".glb",
+        prop.asset,
+        TIMBER_YARD.x + prop.x,
+        TIMBER_YARD.z + prop.z,
+        { yaw: (prop.yaw * 180) / Math.PI },
+      );
+    for (const route of streetPolicePatrols()) {
+      route.points.forEach((p, i) =>
+        add("patrol-waypoint", route.id + " · " + (i + 1), p.x, p.z, {
+          setup: {
+            kind: "patrol",
+            route: route.id,
+            order: i,
+            wait: 0,
+            loop: true,
+          },
+        }),
+      );
+      add("spawn-police", route.id, route.points[0].x, route.points[0].z, {
+        setup: {
+          kind: "npc",
+          count: 1,
+          radius: 0,
+          weapon: "pistol",
+          route: route.id,
+        },
+      });
+    }
     LOOT.forEach((l) =>
       add(
         l.kind === "trash"

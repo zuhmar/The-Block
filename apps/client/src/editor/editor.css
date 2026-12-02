@@ -503,3 +503,87 @@ dialog li {
 aside > .quiet {
   flex-shrink: 0;
 }
+#asset-list .asset {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 82px;
+  white-space: normal;
+  text-align: left;
+}
+.asset-thumb {
+  width: 88px;
+  height: 66px;
+  object-fit: contain;
+  flex-shrink: 0;
+  background: linear-gradient(140deg, #283443, #1a222c);
+  border-radius: 4px;
+  opacity: 0.35;
+}
+.asset-thumb.ready {
+  opacity: 1;
+}
+#asset-list .asset span {
+  min-width: 0;
+}
+#library-count {
+  padding: 8px 0;
+  display: block;
+}
+.settings {
+  flex-wrap: wrap;
+}
+.settings input[type="number"] {
+  width: 66px;
+}
+#version-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+#version-form label {
+  display: grid;
+  gap: 7px;
+  flex: 1;
+}
+#version-list {
+  max-height: 50vh;
+  overflow: auto;
+}
+.version-row {
+  display: grid;
+  gap: 7px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.version-row strong {
+  overflow-wrap: anywhere;
+}
+.version-row small {
+  color: var(--muted);
+}
+.version-row div {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.audit-issue {
+  display: block;
+  width: 100%;
+  white-space: normal;
+  text-align: left;
+  margin: 7px 0;
+}
+#audit-results {
+  max-height: 55vh;
+  overflow: auto;
+}
+#inspector h3 {
+  color: var(--amber);
+  font-size: 13px;
+  letter-spacing: 0.1em;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}

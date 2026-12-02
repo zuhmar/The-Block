@@ -1,3 +1,4 @@
+import { defaultSetup, validSetup, type WorldSetup } from "./setup";
 export const EDITOR_VERSION = 1,
   MAX_OBJECTS = 2000,
   MAX_CUSTOM_ASSETS = 12,
@@ -17,6 +18,12 @@ export const BEHAVIORS = [
   "enemy-swat",
   "workbench",
   "furnace",
+  "housing-plot",
+  "capture-zone",
+  "patrol-point",
+  "access-door",
+  "access-stairs",
+  "walkway",
 ] as const;
 export type Behavior = (typeof BEHAVIORS)[number];
 export const LAYERS = [
@@ -44,6 +51,8 @@ export type MapObject = {
   behavior: Behavior;
   lootTier: number;
   respawn: number;
+  setup?: WorldSetup;
+  accessDoor?: string;
 };
 export type CustomAsset = { id: string; name: string; bytes: number };
 export type MapDocument = {
@@ -88,6 +97,7 @@ export function makeObject(
     behavior,
     lootTier: 1,
     respawn: 60,
+    ...(defaultSetup(behavior) ? { setup: defaultSetup(behavior) } : {}),
     ...values,
   };
 }
@@ -190,7 +200,9 @@ export function validateMap(
       typeof o.locked !== "boolean" ||
       !finite(o.lootTier, 1, 5) ||
       !Number.isInteger(o.lootTier) ||
-      !finite(o.respawn, 0, 86400)
+      !finite(o.respawn, 0, 86400) ||
+      !validSetup(o.setup, o.behavior) ||
+      (o.accessDoor !== undefined && !short(o.accessDoor, 160))
     )
       throw Error(
         "Invalid object properties or unavailable asset: " +
@@ -252,4 +264,75 @@ export class MapHistory {
     this.undoStack = [];
     this.redoStack = [];
   }
+}
+
+export function duplicateObjects(
+  doc: MapDocument,
+  selection: ReadonlySet<string>,
+  offset: number,
+) {
+  const chosen = doc.objects.filter((o) => selection.has(o.id) && !o.locked),
+    chosenIds = new Set(chosen.map((o) => o.id));
+  const originals = [
+    ...chosen,
+    ...doc.objects.filter(
+      (o) =>
+        o.setup?.kind === "access" &&
+        chosenIds.has(o.setup.target) &&
+        !chosenIds.has(o.id),
+    ),
+  ];
+  if (doc.objects.length + originals.length > MAX_OBJECTS)
+    throw Error("Duplicating this selection would exceed 2,000 objects.");
+  const ids = new Map(originals.map((o) => [o.id, crypto.randomUUID()])),
+    routes = new Map<string, string>();
+  for (const o of chosen)
+    if (o.setup?.kind === "patrol") {
+      const name = o.setup.route,
+        points = doc.objects.filter(
+          (p) => p.setup?.kind === "patrol" && p.setup.route === name,
+        );
+      if (
+        points.length > 1 &&
+        points.every((p) => chosenIds.has(p.id)) &&
+        !routes.has(name)
+      )
+        routes.set(
+          name,
+          name.slice(0, 34) + "-copy-" + crypto.randomUUID().slice(0, 6),
+        );
+    }
+  const orders = new Map<string, number>();
+  for (const o of doc.objects)
+    if (o.setup?.kind === "patrol")
+      orders.set(
+        o.setup.route,
+        Math.max(orders.get(o.setup.route) ?? -1, o.setup.order),
+      );
+  return originals.map((o) => {
+    const copy = structuredClone(o);
+    copy.id = ids.get(o.id)!;
+    copy.name = (copy.name + " copy").slice(0, 100);
+    copy.locked = false;
+    copy.x += offset;
+    copy.z += offset;
+    if (Math.abs(copy.x) > 320 || Math.abs(copy.z) > 320)
+      throw Error(
+        "Move the selection away from the map edge before duplicating.",
+      );
+    if (copy.setup?.kind === "access")
+      copy.setup.target = ids.get(copy.setup.target) ?? copy.setup.target;
+    if (copy.setup?.kind === "patrol") {
+      const replacement = routes.get(copy.setup.route);
+      if (replacement) copy.setup.route = replacement;
+      else {
+        const next = (orders.get(copy.setup.route) ?? -1) + 1;
+        orders.set(copy.setup.route, next);
+        copy.setup.order = next;
+      }
+    }
+    if (copy.setup?.kind === "npc")
+      copy.setup.route = routes.get(copy.setup.route) ?? copy.setup.route;
+    return copy;
+  });
 }
