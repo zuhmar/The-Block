@@ -1,0 +1,42 @@
+{
+  "source": "AI-generated glossy HUD button sheet",
+  "sourceImage": "exec-6e822a0b-60c2-4bd7-9132-a58ff20965a5.png",
+  "alpha": true,
+  "items": [
+    {
+      "name": "inventory",
+      "width": 128,
+      "height": 128,
+      "bytes": 7650,
+      "sha256": "1bccf843807fd6ae369c260cef83947c9b387f79aabab13279493ba468903d0a"
+    },
+    {
+      "name": "housing",
+      "width": 128,
+      "height": 128,
+      "bytes": 8492,
+      "sha256": "d0ce9026a1f36ac23a2963835f401af01701851dc3b111fd3259dc173f691441"
+    },
+    {
+      "name": "build",
+      "width": 128,
+      "height": 128,
+      "bytes": 8264,
+      "sha256": "06289ef3828d3002747f814c74863b4e2d39f6aee435e5db4d0f749a2337b672"
+    },
+    {
+      "name": "pause",
+      "width": 128,
+      "height": 128,
+      "bytes": 6500,
+      "sha256": "42f1050e94fa67a13c74a219b31d0a0b76ec84527c049e1ae666b9ae0558f53f"
+    },
+    {
+      "name": "settings",
+      "width": 128,
+      "height": 128,
+      "bytes": 7768,
+      "sha256": "0b11a47b629dde2f8c44a004819303f95ad1bb4b40637bf0c454e379589d2baf"
+    }
+  ]
+}

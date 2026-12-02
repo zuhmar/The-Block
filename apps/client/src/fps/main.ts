@@ -1,3 +1,4 @@
+import { hudControlsMarkup, allowsHudShortcut } from "./hud-controls";
 import {
   freezeBuildingTransforms,
   boundBuildingRaycasts,
@@ -245,12 +246,13 @@ import {
 } from "./world";
 import "./style.css";
 import "./theme.css";
+import "./hud-controls.css";
 const $ = <T extends HTMLElement = HTMLElement>(q: string) =>
   document.querySelector<T>(q)!;
 $("#app").innerHTML = `
 <canvas id="world" aria-label="Survive the Block first-person 3D world"></canvas>
 <div id="hud" hidden>
-  <header><div class="brand brand-with-logo">${logoMarkup("", "(max-width:700px) 84px, 112px")}<small>FIRST-PERSON · OPEN WORLD</small></div><div class="location"><b id="zone">THE BLOCK</b><span id="coordinates"></span><time id="world-time" aria-label="World time"></time></div><button id="inventory-button" aria-label="Open inventory">BAG <small>I</small></button><button id="housing-button" aria-label="Land, upkeep and hand crafting">LAND <small>H</small></button><button id="build-tool">BUILD <small>B</small></button><button id="pause-button" aria-label="Pause game">||</button></header><button id="settings-button" aria-haspopup="dialog" aria-controls="settings-overlay">SETTINGS</button>
+  <header><div class="brand brand-with-logo">${logoMarkup("", "(max-width:700px) 84px, 112px")}<small>FIRST-PERSON · OPEN WORLD</small></div><div class="location"><b id="zone">THE BLOCK</b><span id="coordinates"></span><time id="world-time" aria-label="World time"></time></div>${hudControlsMarkup()}</header>
   <div id="damage-flash" aria-hidden="true"></div><div id="enemy-status"></div><div id="scope-overlay" hidden aria-hidden="true"></div><div id="crosshair" aria-hidden="true">+</div><div id="toast" role="status" aria-live="polite"></div>
   <div id="resource-wallet" aria-label="Gathered resources"><span>ROCK <b id="rock-count">0</b></span><span>SULFUR <b id="sulfur-count">0</b></span><span>METAL <b id="metal-count">0</b></span></div>
   <div id="hint"><b id="hint-title"></b><span id="hint-text"></span><span id="structure-health-label" hidden></span><meter id="structure-health-bar" min="0" max="100" value="100" aria-label="Structure health" hidden></meter></div>
@@ -3955,15 +3957,25 @@ $("#run").addEventListener("click", () => {
   $("#run").classList.toggle("selected", run);
 });
 window.addEventListener("keydown", (e) => {
+  const editing =
+    e.target instanceof HTMLElement &&
+    !!e.target.closest('input,textarea,select,[contenteditable="true"]');
+  if (editing || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.code === "KeyO" && allowsHudShortcut(e, editing) && !introShowing) {
+    e.preventDefault();
+    if (settingsOpen) closeSettings();
+    else openSettings();
+    return;
+  }
   if (settingsOpen) return;
   if (survivalOpen) {
-    if (e.code === "Escape") {
+    if ((e.code === "Escape" || e.code === "KeyH") && !e.repeat) {
       e.preventDefault();
       closeSurvival();
     }
     return;
   }
-  if (e.code === "KeyH" && playing) {
+  if (e.code === "KeyH" && playing && !e.repeat) {
     e.preventDefault();
     openSurvival();
     return;
@@ -4000,6 +4012,18 @@ window.addEventListener("keydown", (e) => {
   }
   if (inventoryOpen) return;
   if (e.target instanceof HTMLInputElement) return;
+  if (
+    e.code === "Escape" &&
+    hasEntered &&
+    !introShowing &&
+    !$("#menu").hidden &&
+    health > 0 &&
+    !e.repeat
+  ) {
+    e.preventDefault();
+    start();
+    return;
+  }
   if (!playing) return;
   if (
     [
@@ -4063,7 +4087,6 @@ window.addEventListener("keydown", (e) => {
   } else {
     if (/^Digit[1-5]$/.test(e.code)) activateHand(Number(e.code.slice(-1)) - 1);
   }
-  if (e.code === "KeyH") activateHand(-1);
 
   if (e.code === "KeyQ") setAim(!aiming);
   if (e.code === "Space") jump();

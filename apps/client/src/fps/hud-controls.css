@@ -1,0 +1,123 @@
+#hud > header {
+  gap: 12px;
+}
+#hud .hud-actions {
+  display: flex;
+  gap: 7px;
+  align-items: flex-start;
+  margin-left: auto;
+  pointer-events: auto;
+}
+#hud .hud-actions .hud-action {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  width: 60px;
+  min-width: 0;
+  min-height: 66px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  box-shadow: none;
+  color: #fff1d5;
+  font:
+    700 9px/1.2 Barlow,
+    Arial,
+    sans-serif;
+  letter-spacing: 0.5px;
+  touch-action: manipulation;
+}
+#hud .hud-action img {
+  display: block;
+  width: 48px;
+  height: 48px;
+  pointer-events: none;
+  transition: transform 0.12s;
+}
+#hud .hud-action kbd {
+  position: absolute;
+  top: -2px;
+  right: 0;
+  min-width: 17px;
+  padding: 2px 3px;
+  border: 1px solid #dca84e;
+  border-radius: 4px;
+  background: #171e2bf5;
+  color: #ffe3a5;
+  font:
+    700 10px/1 Barlow,
+    Arial,
+    sans-serif;
+}
+#hud .hud-action span {
+  text-shadow: 0 1px 3px #000;
+}
+#hud .hud-action:hover img,
+#hud .hud-action:focus-visible img {
+  transform: translateY(-2px);
+}
+#hud .hud-action:focus-visible {
+  outline: 2px solid #ffe1a0;
+  outline-offset: 4px;
+}
+#hud .hud-action:active img {
+  transform: translateY(1px) scale(0.94);
+}
+#hud .hud-action.selected img {
+  filter: brightness(1.3);
+}
+#hud .hud-actions #settings-button {
+  position: relative;
+  inset: auto;
+}
+@media (max-width: 1100px) {
+  #hud > header > .location {
+    top: 99px;
+    left: 16px;
+    right: 16px;
+    transform: none;
+    text-align: left;
+    pointer-events: none;
+  }
+}
+@media (max-width: 700px) {
+  #hud > header {
+    padding: max(12px, env(safe-area-inset-top)) 10px 24px;
+    gap: 5px;
+  }
+  #hud .hud-actions {
+    gap: 2px;
+  }
+  #hud .hud-actions .hud-action {
+    width: 44px;
+    min-height: 60px;
+    font-size: 8px;
+    letter-spacing: 0;
+  }
+  #hud .hud-action img {
+    width: 42px;
+    height: 42px;
+  }
+  #hud .hud-action kbd {
+    font-size: 8px;
+    right: 0;
+  }
+  #hud > header > .brand {
+    min-width: 0;
+  }
+  #hud > header > .brand small {
+    display: none;
+  }
+  #hud > header > .location,
+  .touch #hud > header > .location {
+    top: 84px;
+  }
+}
+@media (max-width: 380px) {
+  #hud > header > .brand,
+  #hud > header > .brand .game-logo {
+    width: 64px;
+  }
+}
