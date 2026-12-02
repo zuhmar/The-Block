@@ -1,3 +1,4 @@
+import { prepareJailReference } from "../fps/jail-reference";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
@@ -627,6 +628,8 @@ export class EditorViewport {
             )
           ).scene;
         else root = (await this.loader.loadAsync(asset.url!)).scene;
+        if (asset.id === "model:buildings/jail.glb")
+          prepareJailReference(root as THREE.Group);
         root.updateMatrixWorld(true);
         const bounds = new THREE.Box3().setFromObject(root),
           center = bounds.getCenter(new THREE.Vector3());

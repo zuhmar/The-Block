@@ -1,3 +1,4 @@
+import { JAIL_REFERENCE_URL, prepareJailReference } from "./jail-reference";
 import {
   isCityApartments,
   apartmentDoors,
@@ -105,7 +106,7 @@ const URLS: Record<string, string> = {
     import.meta.url,
   ).href,
   tenement: new URL("./models/tenement-v2/tenement.glb", import.meta.url).href,
-  jail: new URL("./models/buildings/jail.glb", import.meta.url).href,
+  jail: JAIL_REFERENCE_URL,
   store: new URL("./models/buildings/store.glb", import.meta.url).href,
   shelter: new URL("./models/buildings/shelter.glb", import.meta.url).href,
   workshop: new URL("./models/buildings/workshop.glb", import.meta.url).href,
@@ -311,6 +312,7 @@ export function loadBlenderBuilding(
         .get(BUILDINGS.findIndex((other) => other.type === b.type))
         ?.clone(true);
     if (!root) throw Error("Building asset unavailable");
+    if (b.type === "jail") prepareJailReference(root);
     const door = root.getObjectByName(b.type + "-door-hinge");
     if (!door) throw Error("Missing animated building door");
     const additionalDoors: THREE.Object3D[] = [];

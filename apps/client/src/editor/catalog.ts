@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { JAIL_REFERENCE_URL } from "../fps/jail-reference";
 import { streetPolicePatrols } from "../fps/police-layout";
 import { TIMBER_YARD, timberProps } from "../fps/timber-yard-layout";
 import { buildingYaw } from "../fps/building-layout";
@@ -85,7 +86,10 @@ for (const [path, url] of Object.entries(urls)) {
       )
         ? "loot"
         : "solid",
-    url,
+    url:
+      type === "jail" && key.startsWith("buildings/")
+        ? JAIL_REFERENCE_URL
+        : url,
     anchor:
       b || key.startsWith("roadside/") || key.startsWith("apartment-props/")
         ? [0, 0, 0]
