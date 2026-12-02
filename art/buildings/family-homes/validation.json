@@ -1,0 +1,71 @@
+[
+  {
+    "id": "family-ranch",
+    "sourceReopened": true,
+    "unitScale": true,
+    "threeBedrooms": true,
+    "doorsMatchOpenings": true,
+    "connectedRoomPlans": [
+      [
+        "Bedroom 1",
+        "Bedroom 2",
+        "Bedroom 3",
+        "Bathroom",
+        "Living room",
+        "Kitchen and dining",
+        "Garage",
+        "Hall"
+      ]
+    ],
+    "exports": {
+      "furnished": {
+        "validGlb": true,
+        "triangles": 19854,
+        "meshes": 43,
+        "hinges": 7
+      },
+      "distance": {
+        "validGlb": true,
+        "triangles": 8514,
+        "meshes": 10,
+        "hinges": 1
+      }
+    }
+  },
+  {
+    "id": "three-bedroom",
+    "sourceReopened": true,
+    "unitScale": true,
+    "threeBedrooms": true,
+    "doorsMatchOpenings": true,
+    "connectedRoomPlans": [
+      [
+        "Living and dining",
+        "Kitchen",
+        "Entry and stairs"
+      ],
+      [
+        "Bedroom 1",
+        "Bedroom 2",
+        "Bedroom 3",
+        "Bathroom",
+        "Hallway",
+        "Stair corridor"
+      ]
+    ],
+    "exports": {
+      "furnished": {
+        "validGlb": true,
+        "triangles": 28352,
+        "meshes": 43,
+        "hinges": 6
+      },
+      "distance": {
+        "validGlb": true,
+        "triangles": 12664,
+        "meshes": 8,
+        "hinges": 0
+      }
+    }
+  }
+]

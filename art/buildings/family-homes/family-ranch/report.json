@@ -1,0 +1,16 @@
+{
+  "referenceSha256": "ef0f5e7b9bfee83ed83bbc5148ef1f77a7eea1ddb6231ac7c97c8bcf0daf528e",
+  "sourceObjects": 624,
+  "furnished": {
+    "bytes": 1521240,
+    "meshes": 43,
+    "triangles": 19854,
+    "hinges": 7
+  },
+  "distance": {
+    "bytes": 655748,
+    "meshes": 10,
+    "triangles": 8514,
+    "hinges": 1
+  }
+}
