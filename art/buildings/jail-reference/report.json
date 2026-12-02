@@ -1,0 +1,24 @@
+{
+  "referenceSha256": "737afff810a7ab88b89ec9961ced024fdb493a604aa4e59fbab65d87329f4d2b",
+  "runtimeChanged": false,
+  "editableMeshes": 2238,
+  "hinges": 11,
+  "buildingFootprint": [
+    16,
+    14
+  ],
+  "compoundFootprint": [
+    34,
+    34
+  ],
+  "building": {
+    "bytes": 1921492,
+    "meshes": 36,
+    "triangles": 28412
+  },
+  "compound": {
+    "bytes": 4116196,
+    "meshes": 59,
+    "triangles": 65360
+  }
+}
